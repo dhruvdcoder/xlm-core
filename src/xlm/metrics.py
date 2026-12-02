@@ -210,6 +210,21 @@ def steps_taken_update_fn(
         "value": loss_dict["steps_taken"],
     }
 
+
+def token_nll_update_fn(
+    batch: Dict[str, Any], loss_dict: Dict[str, Any], tokenizer: Any = None
+) -> Dict[str, Any]:
+    """Pass per-position NLLs and the active-token mask to a weighted mean.
+
+    ``MeanMetric`` accumulates ``sum(value * weight)`` and ``sum(weight)``,
+    so the epoch value is the token-weighted mean rather than a mean of
+    batch means. The same kwargs feed both NLL and perplexity.
+    """
+    return {
+        "value": loss_dict["nlls"],
+        "weight": loss_dict["token_mask"],
+    }
+
 ################################################################################
 # region: metrics
 
@@ -263,6 +278,21 @@ class TokenAccuracy(MeanMetric):
         total = pred_mask.sum(dim=-1).to(torch.float32)  # shape (*batch)
         acc = correct / total  # shape (*batch)
         super().update(acc)
+
+
+class TokenWeightedNLL(MeanMetric):
+    """Token-weighted mean NLL, accumulated in float64 across the epoch."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.set_dtype(torch.float64)
+
+
+class TokenWeightedPerplexity(TokenWeightedNLL):
+    """Exponent of the token-weighted mean NLL, from the same running sum."""
+
+    def compute(self) -> TT:
+        return super().compute().exp()
 
 # endregion: metrics
 ################################################################################

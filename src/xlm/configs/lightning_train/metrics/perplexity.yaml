@@ -1,0 +1,6 @@
+_target_: xlm.metrics.MetricWrapper
+name: perplexity
+metric:
+  _target_: xlm.metrics.TokenWeightedPerplexity
+prefix: ??? # eg: train/lm, val/lm, test/lm
+update_fn: xlm.metrics.token_nll_update_fn

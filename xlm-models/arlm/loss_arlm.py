@@ -8,6 +8,7 @@ from xlm.harness import (
     Harness,
     LossFunction,
 )
+from xlm.utils.nn import masked_mean
 from xlm.utils.rank_zero import RankedLogger
 from .types_arlm import ARLMBatch, ARLMLossDict, ARLMModel
 from xlm.datamodule import Tokenizer
@@ -129,13 +130,17 @@ class ARLMLoss(LossFunction[ARLMBatch, ARLMLossDict]):
         # Flatten to (batch * seq_len, vocab) instead of passing (batch, vocab, seq_len):
         # the spatial mean-reduction CUDA kernel hits an illegal memory access once
         # logits exceed 2^31 elements (e.g. batch 32 x 512 x 151k vocab).
-        ce_loss = torch.nn.functional.cross_entropy(
+        nlls = torch.nn.functional.cross_entropy(
             logits.reshape(-1, logits.shape[-1]),
             target_ids.reshape(-1),
-            reduction="mean",
+            reduction="none",
             ignore_index=-100,
         )
+        token_mask = target_ids.reshape(-1).ne(-100)
+        loss = masked_mean(nlls, token_mask, dim=0)
 
         return {
-            "loss": ce_loss,
+            "loss": loss,
+            "nlls": nlls.detach(),
+            "token_mask": token_mask,
         }

@@ -71,14 +71,18 @@ class ARLMLossDict(TypedDict):
     """Output of the LossFunction Callable.
 
     Attributes:
-        loss (Float[TT, ""]): The total loss value.
+        loss (Float[TT, ""]): Batch-average NLL over active target positions.
         batch_loss (Float[TT, " batch"]): Loss value for each example in the batch.
-        nlls (Float[TT, " num_tokens"]): The negative log likelihoods of the real predicted tokens (non-pad, and masked in input).
+            Not returned by ``ARLMLoss``.
+        nlls (Float[TT, " num_positions"]): Per-position NLLs, flattened in
+            ``target_ids`` order. Ignored positions are 0. Detached from the graph.
+        token_mask (Bool[TT, " num_positions"]): True where ``target_ids`` is not -100.
     """
 
     loss: Float[TT, ""]
     batch_loss: Float[TT, " batch"]
-    nlls: Float[TT, " num_tokens"]
+    nlls: Float[TT, " num_positions"]
+    token_mask: Bool[TT, " num_positions"]
 
 
 TokenLogitsType = Float[TT, " batch seq_len vocab_size"]

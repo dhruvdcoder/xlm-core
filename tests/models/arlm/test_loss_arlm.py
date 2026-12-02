@@ -6,6 +6,7 @@ import torch
 from arlm.loss_arlm import ARLMLoss
 from arlm.types_arlm import ARLMBatch
 from tests.models._base import BaseLossTests
+from xlm.utils.nn import masked_mean
 
 
 class TestARLMLoss(BaseLossTests):
@@ -24,17 +25,11 @@ class TestARLMLoss(BaseLossTests):
 
     # -- ARLM-specific tests beyond the base mixin --
 
-    def test_loss_is_nan_when_all_targets_ignored(
+    def test_loss_is_zero_when_all_targets_ignored(
         self, loss_fn, arlm_batch
     ):
-        """When every target position is ``-100`` (the ignore index),
-        ``torch.nn.functional.cross_entropy(..., reduction="mean")``
-        averages over zero elements and returns NaN. This is the
-        ignore-index branch that the previous tests did not exercise.
-
-        We assert NaN explicitly (rather than 0.0) so that any future
-        change to use ``reduction="sum"`` + safe-divide also flags
-        through this test.
+        """When every target position is ``-100``, ``masked_mean`` divides a
+        zero sum by ``1e-9`` and the batch loss is 0.
         """
         all_ignore_batch = ARLMBatch(
             input_ids=arlm_batch["input_ids"],
@@ -43,10 +38,25 @@ class TestARLMLoss(BaseLossTests):
         )
         result = loss_fn(all_ignore_batch)
         assert "loss" in result
-        # Either NaN (current behavior) or exactly 0.0 if a future
-        # refactor adds the safe-divide. Both are sane outcomes.
-        loss = result["loss"]
-        assert torch.isnan(loss) or torch.equal(loss, torch.tensor(0.0))
+        assert torch.equal(result["loss"], torch.tensor(0.0))
+
+    def test_loss_is_masked_mean_and_nlls_are_flat(
+        self, loss_fn, arlm_batch
+    ):
+        """``loss`` is the active-token mean. ``nlls`` is flat and detached."""
+        result = loss_fn(arlm_batch)
+        nlls = result["nlls"]
+        token_mask = result["token_mask"]
+        assert nlls.ndim == 1
+        assert nlls.shape == token_mask.shape
+        assert nlls.shape[0] == arlm_batch["target_ids"].numel()
+        assert not nlls.requires_grad
+        assert torch.equal(
+            token_mask, arlm_batch["target_ids"].reshape(-1).ne(-100)
+        )
+        assert torch.allclose(result["loss"], masked_mean(nlls, token_mask, dim=0))
+        assert result["loss"].requires_grad
+        result["loss"].backward()
 
     def test_loss_changes_when_targets_change(
         self, loss_fn, arlm_batch, simple_tokenizer
