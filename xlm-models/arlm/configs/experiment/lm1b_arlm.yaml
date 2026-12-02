@@ -1,0 +1,41 @@
+# @package _global_
+defaults:
+  - override /datamodule: lm1b_arlm
+  - override /noise_schedule: dummy
+  - override /model_type: arlm
+  - override /model: rotary_transformer_small_arlm
+
+per_device_batch_size: 64
+global_batch_size: 512
+block_size: 128
+num_dataloader_workers: 4
+monitored_metric: val/lm/accumulated_loss
+
+predictor:
+  sampling_method: sample_top_p
+  p: 0.9
+
+datamodule:
+  print_batch_fn: arlm.datamodule_arlm.print_batch_arlm
+
+trainer:
+  max_steps: 100_000
+  val_check_interval: 10_000
+  check_val_every_n_epoch: null
+  num_sanity_val_steps: 3
+
+optimizer:
+  lr: 0.0005
+
+lr_scheduler:
+  name: "constant_with_warmup"
+  num_warmup_steps: 1000
+  num_training_steps: ${trainer.max_steps}
+  monitor: "train/loss"
+
+callbacks:
+  checkpoint_monitor:
+    monitor: val/lm/accumulated_loss
+  checkpoint_every_n_steps:
+    every_n_train_steps: 5000
+    keep_multiple: 4
